@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="dremott">
+<meta name="theme-color" content="#0A0A0A">
+<title>dremott</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath fill='%23fff' d='M8.6 64A42 42 0 1 1 91.4 64Z'/%3E%3Crect x='16' y='74' width='68' height='12' rx='6' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="apple-touch-icon" id="touchIcon">
+<style>
+:root{--bg:#0A0A0A;--card:#151515;--line:#262626;--text:#fff;--dim:#8a8a8a;--gain:#56BA85;--loss:#F07267;
+  --mono:ui-monospace,"SF Mono",Menlo,monospace;--top:env(safe-area-inset-top);--bot:env(safe-area-inset-bottom)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 -apple-system,system-ui,sans-serif}
+body{padding:calc(var(--top) + 8px) 16px calc(var(--bot) + 90px)}
+header{display:flex;align-items:center;justify-content:center;gap:8px;font-weight:600;letter-spacing:-.02em;font-size:19px;margin-bottom:14px}
+.label{font:500 11px var(--mono);letter-spacing:.08em;color:var(--dim);text-transform:uppercase}
+.big{font:600 40px/1.1 var(--mono);letter-spacing:-.03em;margin:4px 0}
+.gain{color:var(--gain)}.loss{color:var(--loss)}.dim{color:var(--dim)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin:12px 0}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}.row>div:last-child{text-align:right}
+.row .name{font-weight:500}.small{font-size:13px}.num{font-family:var(--mono)}
+button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:12px;min-height:44px;padding:0 16px}
+button.primary{background:#fff;color:#0A0A0A;border:0;font-weight:600}
+button.danger{color:var(--loss)}
+.btns{display:flex;gap:8px;flex-wrap:wrap}.btns button{flex:1}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:rgba(10,10,10,.92);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--line);padding-bottom:var(--bot)}
+nav button{flex:1;border:0;background:none;border-radius:0;min-height:56px;font-size:12px;color:var(--dim)}
+nav button.on{color:#fff}
+.tabs{display:flex;gap:6px;margin:8px 0}.tabs button{min-height:34px;padding:0 12px;font:500 12px var(--mono);border-radius:20px}
+.tabs button.on{background:#fff;color:#0A0A0A}
+canvas{width:100%;display:block}
+.bar{height:4px;background:var(--line);border-radius:2px;margin-top:6px}.bar i{display:block;height:100%;background:#fff;border-radius:2px}
+.donut{width:200px;height:200px;border-radius:50%;margin:10px auto;display:grid;place-items:center}
+.donut>div{width:150px;height:150px;border-radius:50%;background:var(--bg);display:grid;place-items:center;text-align:center}
+.fab{position:fixed;right:16px;bottom:calc(var(--bot) + 70px);width:56px;height:56px;border-radius:28px;font-size:28px;background:#fff;color:#0A0A0A;border:0}
+dialog{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:20px;width:min(94vw,480px);padding:18px;max-height:88vh}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+label{display:block;margin:10px 0 4px;font-size:13px;color:var(--dim)}
+input,select,textarea{width:100%;font:16px inherit;color:#fff;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:11px}
+.err{color:var(--loss);font-size:14px;min-height:20px;margin-top:8px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:4px;margin-right:6px}
+.empty{text-align:center;color:var(--dim);padding:30px 0}
+</style>
+</head>
+<body>
+<header><svg width="22" height="22" viewBox="0 0 100 100"><path fill="#fff" d="M14.7 64A36 36 0 1 1 85.3 64Z"/><rect x="22" y="71" width="56" height="8" rx="4" fill="#fff"/></svg>dremott</header>
+<main id="app"></main>
+<button class="fab" id="fab" aria-label="Add">+</button>
+<nav id="nav"></nav>
+<dialog id="dlg"></dialog>
+<input type="file" id="file" accept=".json,application/json" hidden>
+<script>
+// ---------- data ----------
+const KEY = 'dremott.v1';
+const MARKET = {stock:'Stocks',etf:'ETFs',fund:'Funds',crypto:'Crypto',bond:'Bonds',commodity:'Commodities'};
+const MANUAL = {real_estate:'Real estate',art:'Art',collectible:'Collectibles',vehicle:'Vehicles',private_equity:'Private equity',other:'Other'};
+const TYPES = {...MARKET, ...MANUAL, cash:'Cash'};
+const LOANS = {mortgage:'Mortgage',personal:'Personal',car:'Car',student:'Student',business:'Business',credit_card:'Credit card',other:'Other'};
+const COLORS = ['#ffffff','#9a9a9a','#56BA85','#6aa8e8','#d9a64e','#b08de0','#e08db5','#5fc9c0','#F07267','#c9b38a','#7f8fa6','#8fbf7f','#4d4d4d'];
+
+let S = load();
+let tab = 'portfolio', allocBy = 'type';
+
+function load(){
+  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.positions) return s; } catch {}
+  return {baseCurrency:'EUR', positions:[], loans:[], history:[], fx:{}};
+}
+function save(){ localStorage.setItem(KEY, JSON.stringify(S)); }
+const uid = () => Math.random().toString(36).slice(2, 10);
+const today = () => new Date().toISOString().slice(0, 10);
+const fmt = (n, c = S.baseCurrency) => new Intl.NumberFormat(undefined, {style:'currency', currency:c}).format(n || 0);
+const signed = n => (n >= 0 ? '+' : '−') + fmt(Math.abs(n));
+const pct = n => (n >= 0 ? '+' : '−') + Math.abs(n).toFixed(2) + '%';
+const cls = n => n >= 0 ? 'gain' : 'loss';
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// converts an amount in currency c to the base currency; unknown rate = 1 (shown as a warning in Settings)
+const toBase = (n, c) => c === S.baseCurrency ? n : n * (S.fx[c] || 1);
+
+// Average-cost method: buys add quantity and cost, sells remove cost at the running average.
+function lotsMath(lots){
+  let qty = 0, cost = 0, realized = 0;
+  for (const l of [...lots].sort((a, b) => a.date.localeCompare(b.date))) {
+    const sh = +l.shares, price = +l.price;
+    if (sh >= 0) { qty += sh; cost += l.cost != null ? Math.abs(+l.cost) : sh * price; }
+    else { const avg = qty ? cost / qty : 0; realized += -sh * (price - avg); cost -= -sh * avg; qty += sh; }
+  }
+  if (Math.abs(qty) < 1e-9) { qty = 0; cost = 0; }
+  return {qty, cost, realized};
+}
+function lastPrice(p){ const l = [...p.lots].sort((a, b) => b.date.localeCompare(a.date))[0]; return l ? +l.price : 0; }
+
+// All figures for one position, in base currency.
+function calc(p){
+  if (p.asset_class === 'cash') { const v = toBase(+p.value || 0, p.currency); return {value:v, cost:v, pl:0, realized:0, qty:null}; }
+  if (MARKET[p.asset_class]) {
+    const m = lotsMath(p.lots || []), price = p.price != null ? +p.price : lastPrice(p);
+    const value = toBase(m.qty * price, p.currency), cost = toBase(m.cost, p.currency);
+    return {value, cost, pl:value - cost, realized:toBase(m.realized, p.currency), qty:m.qty, price};
+  }
+  const cost = toBase(+p.cost || 0, p.currency), value = toBase(p.value != null && p.value !== '' ? +p.value : +p.cost || 0, p.currency);
+  return {value, cost, pl:value - cost, realized:0, qty:null};
+}
+function totals(){
+  let value = 0, cost = 0, realized = 0;
+  for (const p of S.positions) { const c = calc(p); value += c.value; cost += c.cost; realized += c.realized; }
+  const debt = S.loans.reduce((s, l) => s + toBase(+l.balance || 0, l.currency || S.baseCurrency), 0);
+  return {value, cost, realized, unrealized:value - cost, debt, net:value - debt};
+}
+// One history point per day, updated whenever totals change.
+function snapshot(){
+  const t = totals(), d = today(), h = S.history;
+  if (!S.positions.length && !S.loans.length) return;
+  if (h.length && h[h.length - 1].date === d) h[h.length - 1] = {date:d, value:t.value, net:t.net};
+  else h.push({date:d, value:t.value, net:t.net});
+  save();
+}
+
+// ---------- views ----------
+function render(){
+  snapshot();
+  document.getElementById('nav').innerHTML = [['portfolio','Portfolio'],['allocation','Allocation'],['loans','Loans'],['settings','Settings']]
+    .map(([k, n]) => `<button class="${tab === k ? 'on' : ''}" onclick="go('${k}')">${n}</button>`).join('');
+  document.getElementById('fab').style.display = (tab === 'portfolio' || tab === 'loans') ? '' : 'none';
+  document.getElementById('app').innerHTML = ({portfolio, allocation, loans, settings})[tab]();
+  if (tab === 'portfolio') drawChart();
+}
+function go(t){ tab = t; render(); scrollTo(0, 0); }
+
+function portfolio(){
+  const t = totals(), h = S.history, prev = h.length > 1 ? h[h.length - 2].value : null;
+  const ch = prev != null ? t.value - prev : null;
+  let html = `<div class="label">Portfolio value</div><div class="big">${fmt(t.value)}</div>
+    ${ch != null ? `<div class="num small ${cls(ch)}">${signed(ch)} (${pct(prev ? ch / prev * 100 : 0)}) <span class="dim">since ${esc(h[h.length - 2].date)}, incl. anything added</span></div>` : ''}
+    <canvas id="chart" height="160"></canvas>
+    <div class="card">
+      ${t.debt ? `<div class="row"><div>Net worth</div><div class="num"><b>${fmt(t.net)}</b><div class="small dim">after ${fmt(t.debt)} debt</div></div></div>` : ''}
+      <div class="row"><div class="dim">Cost of holdings</div><div class="num">${fmt(t.cost)}</div></div>
+      <div class="row"><div class="dim">Unrealized</div><div class="num ${cls(t.unrealized)}">${signed(t.unrealized)}</div></div>
+      <div class="row"><div class="dim">Realized</div><div class="num ${cls(t.realized)}">${signed(t.realized)}</div></div>
+    </div>`;
+  const missing = [...new Set([...S.positions, ...S.loans].map(p => p.currency))].filter(c => c && c !== S.baseCurrency && !S.fx[c]);
+  if (missing.length) html += `<div class="card loss small">No exchange rate for ${missing.map(esc).join(', ')}, so totals are wrong. Add it in Settings.</div>`;
+  if (!S.positions.length) return html + `<div class="empty">Nothing here yet.<br>Tap + to add what you own, or import a file in Settings.</div>`;
+  const groups = {};
+  for (const p of S.positions) (groups[p.asset_class] ||= []).push(p);
+  for (const [k, list] of Object.entries(groups)) {
+    const sum = list.reduce((s, p) => s + calc(p).value, 0);
+    html += `<div class="card"><div class="row"><div class="label">${TYPES[k] || k}</div><div class="label">${fmt(sum)} · ${(t.value ? sum / t.value * 100 : 0).toFixed(1)}%</div></div>`;
+    for (const p of list.sort((a, b) => calc(b).value - calc(a).value)) {
+      const c = calc(p);
+      const sub = c.qty != null ? `${+c.qty.toFixed(6)} × ${fmt(c.price, p.currency)}` : (TYPES[p.asset_class] || '');
+      html += `<div class="row" role="button" tabindex="0" onclick="editPos('${p.id}')"><div><div class="name">${esc(p.name)}</div><div class="small dim">${esc(sub)}</div></div>
+        <div><div class="num">${fmt(c.value)}</div>${c.cost ? `<div class="num small ${cls(c.pl)}">${signed(c.pl)} (${pct(c.pl / c.cost * 100)})</div>` : ''}</div></div>`;
+    }
+    html += `</div>`;
+  }
+  return html;
+}
+
+function drawChart(){
+  const cv = document.getElementById('chart'); if (!cv) return;
+  const pts = S.history.map(h => h.value), dpr = devicePixelRatio || 1, W = cv.clientWidth, H = 160;
+  cv.width = W * dpr; cv.height = H * dpr; const g = cv.getContext('2d'); g.scale(dpr, dpr);
+  if (pts.length < 2) { g.fillStyle = '#8a8a8a'; g.font = '13px -apple-system'; g.textAlign = 'center'; g.fillText('Your chart grows by one point each day you open the app', W / 2, H / 2); return; }
+  const min = Math.min(...pts), max = Math.max(...pts), span = max - min || 1;
+  const x = i => i / (pts.length - 1) * W, y = v => 10 + (1 - (v - min) / span) * (H - 20);
+  const col = pts[pts.length - 1] >= pts[0] ? '#56BA85' : '#F07267';
+  g.beginPath(); pts.forEach((v, i) => i ? g.lineTo(x(i), y(v)) : g.moveTo(x(i), y(v)));
+  g.strokeStyle = col; g.lineWidth = 2; g.stroke();
+  g.lineTo(W, H); g.lineTo(0, H); g.closePath();
+  const grd = g.createLinearGradient(0, 0, 0, H); grd.addColorStop(0, col + '40'); grd.addColorStop(1, col + '00'); g.fillStyle = grd; g.fill();
+}
+
+function allocation(){
+  const items = [];
+  if (allocBy === 'holding') for (const p of S.positions) items.push([p.name, calc(p).value]);
+  else {
+    const m = {};
+    for (const p of S.positions) {
+      const k = allocBy === 'type' ? (TYPES[p.asset_class] || p.asset_class)
+        : allocBy === 'currency' ? p.currency
+        : (MARKET[p.asset_class] || p.asset_class === 'cash') ? 'Can sell within days' : 'Takes weeks or longer';
+      m[k] = (m[k] || 0) + calc(p).value;
+    }
+    items.push(...Object.entries(m));
+  }
+  items.sort((a, b) => b[1] - a[1]);
+  const total = items.reduce((s, i) => s + i[1], 0);
+  let acc = 0;
+  const stops = items.map(([, v], i) => { const a = acc; acc += total ? v / total * 100 : 0; return `${COLORS[i % COLORS.length]} ${a}% ${acc}%`; }).join(',');
+  return `<div class="tabs">${[['type','Type'],['holding','Holding'],['currency','Currency'],['liquidity','Liquidity']]
+      .map(([k, n]) => `<button class="${allocBy === k ? 'on' : ''}" onclick="allocBy='${k}';render()">${n}</button>`).join('')}</div>
+    ${total ? `<div class="donut" style="background:conic-gradient(${stops})"><div><div><div class="label">Total</div><div class="num">${fmt(total)}</div></div></div></div>` : '<div class="empty">Add holdings to see how they are split.</div>'}
+    <div class="card">${items.map(([n, v], i) => `<div class="row" style="display:block"><div style="display:flex;justify-content:space-between">
+      <div><span class="dot" style="background:${COLORS[i % COLORS.length]}"></span>${esc(n)}</div><div class="num">${(v / total * 100).toFixed(2)}% <span class="small dim">${fmt(v)}</span></div></div>
+      <div class="bar"><i style="width:${v / total * 100}%;background:${COLORS[i % COLORS.length]}"></i></div></div>`).join('')}</div>`;
+}
+
+function loans(){
+  const t = totals();
+  return `<div class="label">Total debt</div><div class="big">${fmt(t.debt)}</div>
+    <div class="small dim">Net worth ${fmt(t.net)}</div>
+    <div class="card">${S.loans.length ? S.loans.map(l => `<div class="row" role="button" tabindex="0" onclick="editLoan('${l.id}')"><div><div class="name">${esc(l.name)}</div><div class="small dim">${LOANS[l.type] || l.type}</div></div>
+      <div class="num loss">−${fmt(+l.balance, l.currency || S.baseCurrency)}</div></div>`).join('') : '<div class="empty">No loans. Tap + to add a mortgage or other debt.</div>'}</div>`;
+}
+
+function settings(){
+  const used = [...new Set([...S.positions, ...S.loans].map(p => p.currency || S.baseCurrency))].filter(c => c !== S.baseCurrency);
+  return `<div class="card"><label>Main currency</label>
+      <select onchange="S.baseCurrency=this.value;S.fx={};save();refreshFx()">${['EUR','USD','GBP','CHF','CAD','AUD','JPY','SEK','NOK','DKK','PLN']
+        .map(c => `<option ${c === S.baseCurrency ? 'selected' : ''}>${c}</option>`).join('')}</select>
+      ${used.length ? `<label>Exchange rates (1 unit = ? ${S.baseCurrency})</label>` + used.map(c =>
+        `<div class="row"><div>${c}</div><div><input class="num" style="width:130px" inputmode="decimal" value="${S.fx[c] ?? ''}" placeholder="missing"
+          onchange="setFx('${c}',this.value)"></div></div>`).join('') + `<button style="width:100%;margin-top:8px" onclick="refreshFx(true)">Update rates now</button>` : ''}
+    </div>
+    <div class="card"><div class="label">Your data</div>
+      <p class="small dim">Everything is stored only on this iPhone. Export a backup now and then: if Safari's website data is cleared, it is gone.</p>
+      <div class="btns"><button onclick="exportData()">Export</button><button onclick="document.getElementById('file').click()">Import</button></div>
+      <p class="small dim">Import accepts a Dremott export (portfolio-export.json) or a file exported from this app.</p>
+      <button class="danger" style="width:100%" onclick="wipe()">Delete all data</button>
+    </div>
+    <p class="small dim" style="text-align:center">Prices are entered by you. Information only, not financial advice.</p>`;
+}
+
+// ---------- forms ----------
+const dlg = document.getElementById('dlg');
+function openForm(html, onSave, onDelete){
+  dlg.innerHTML = `<form method="dialog">${html}<div class="err" id="err"></div>
+    <div class="btns" style="margin-top:10px">${onDelete ? '<button type="button" class="danger" id="del">Delete</button>' : ''}
+    <button type="button" id="cancel">Cancel</button><button class="primary" id="ok">Save</button></div></form>`;
+  dlg.querySelector('#cancel').onclick = () => dlg.close();
+  if (onDelete) dlg.querySelector('#del').onclick = () => { if (confirm('Delete this for good?')) { onDelete(); dlg.close(); save(); render(); } };
+  dlg.querySelector('form').onsubmit = e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    const err = onSave(f);
+    if (err) { dlg.querySelector('#err').textContent = err; return; }
+    dlg.close(); save(); render();
+  };
+  dlg.querySelectorAll('label').forEach((l, i) => { const x = l.nextElementSibling; if (x?.matches('input,select,textarea')) l.htmlFor = x.id = 'f' + i; });
+  dlg.showModal();
+}
+// parses a number typed with either a comma or a dot as decimal mark; returns NaN when invalid
+const num = v => { v = String(v ?? '').trim().replace(/\s/g, ''); if (v === '') return NaN; if (/,\d{1,2}$/.test(v) || !v.includes('.')) v = v.replace(/\./g, '').replace(',', '.'); else v = v.replace(/,/g, ''); return /^-?\d*\.?\d+$/.test(v) ? +v : NaN; };
+const opts = (o, sel) => Object.entries(o).map(([k, n]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${n}</option>`).join('');
+const curField = c => `<label>Currency</label><input name="currency" value="${esc(c || S.baseCurrency)}" maxlength="3" autocapitalize="characters">`;
+
+function addMenu(){
+  if (tab === 'loans') return editLoan();
+  openForm(`<label>What are you adding?</label><select name="t">
+    <optgroup label="Priced from the market">${opts(MARKET)}</optgroup>
+    <optgroup label="Your own value">${opts(MANUAL)}</optgroup><option value="cash">Cash</option></select>`,
+    f => { setTimeout(() => editPos(null, f.t)); });
+}
+
+function editPos(id, type){
+  const p = S.positions.find(x => x.id === id) || {id:uid(), asset_class:type, currency:S.baseCurrency, lots:[], notes:'', name:''};
+  const isNew = !S.positions.includes(p), market = !!MARKET[p.asset_class], cash = p.asset_class === 'cash';
+  let html = `<div class="label">${TYPES[p.asset_class]}</div>
+    <label>Name</label><input name="name" required value="${esc(p.name)}">`;
+  if (market) {
+    const c = calc(p);
+    html += `<label>Ticker (optional)</label><input name="ticker" value="${esc(p.ticker)}" autocapitalize="characters">${curField(p.currency)}
+      <label>Current price per unit</label><input name="price" inputmode="decimal" value="${p.price ?? (p.lots.length ? lastPrice(p) : '')}">
+      ${p.lots.length ? `<div class="card small">${[...p.lots].sort((a, b) => b.date.localeCompare(a.date)).map(l =>
+        `<div class="row"><div>${esc(l.date)} · ${+l.shares < 0 ? 'Sell' : 'Buy'}</div><div class="num">${Math.abs(l.shares)} × ${fmt(l.price, p.currency)}</div></div>`).join('')}
+        <div class="row"><div class="dim">Holding</div><div class="num">${+c.qty.toFixed(6)}, avg ${fmt(c.qty ? lotsMath(p.lots).cost / c.qty : 0, p.currency)}</div></div></div>` : ''}
+      <label>${isNew ? 'Purchase' : 'Add a buy or sell (optional)'}</label>
+      <select name="side"><option value="buy">Buy</option><option value="sell">Sell</option></select>
+      <div class="btns" style="margin-top:6px"><input name="qty" inputmode="decimal" placeholder="Quantity"><input name="lotPrice" inputmode="decimal" placeholder="Price per unit"></div>
+      <input name="date" type="date" value="${today()}" style="margin-top:6px">`;
+  } else if (cash) {
+    html += `${curField(p.currency)}<label>Amount</label><input name="value" inputmode="decimal" required value="${p.value ?? ''}">`;
+  } else {
+    html += `${curField(p.currency)}<label>What you paid</label><input name="cost" inputmode="decimal" value="${p.cost ?? ''}">
+      <label>What it is worth now</label><input name="value" inputmode="decimal" value="${p.value ?? ''}">`;
+  }
+  html += `<label>Notes</label><textarea name="notes" rows="2">${esc(p.notes)}</textarea>`;
+  openForm(html, f => {
+    const cur = (f.currency || S.baseCurrency).toUpperCase();
+    if (!/^[A-Z]{3}$/.test(cur)) return 'Currency must be a 3-letter code, like EUR.';
+    if (!f.name.trim()) return 'Give it a name.';
+    if (market) {
+      if (f.price !== '' && !(num(f.price) >= 0)) return 'Current price must be a number.';
+      const hasLot = f.qty || f.lotPrice;
+      if (isNew && !hasLot) return 'Enter the quantity and price you paid.';
+      if (hasLot) {
+        const q = num(f.qty), pr = num(f.lotPrice);
+        if (!(q > 0) || !(pr >= 0)) return 'Quantity and price must be numbers above zero.';
+        if (f.side === 'sell' && q > lotsMath(p.lots).qty + 1e-9) return 'You cannot sell more than you hold.';
+        p.lots.push({date:f.date || today(), shares:f.side === 'sell' ? -q : q, price:pr, cost:q * pr});
+      }
+      p.price = f.price === '' ? undefined : num(f.price);
+      p.ticker = f.ticker.trim(); p.pricing = 'market';
+    } else {
+      for (const k of ['value', 'cost']) if (k in f) {
+        if (f[k] !== '' && !(num(f[k]) >= 0)) return 'Amounts must be numbers.';
+        p[k] = f[k] === '' ? undefined : num(f[k]);
+      }
+      if (cash && p.value == null) return 'Enter the amount.';
+      p.pricing = cash ? 'face' : 'manual';
+    }
+    Object.assign(p, {name:f.name.trim(), currency:cur, notes:f.notes});
+    if (isNew) S.positions.push(p);
+    if (cur !== S.baseCurrency && !S.fx[cur]) refreshFx();
+  }, isNew ? null : () => S.positions.splice(S.positions.indexOf(p), 1));
+}
+
+function editLoan(id){
+  const l = S.loans.find(x => x.id === id) || {id:uid(), type:'mortgage', name:'', balance:'', currency:S.baseCurrency};
+  const isNew = !S.loans.includes(l);
+  openForm(`<div class="label">Loan</div><label>Name</label><input name="name" required value="${esc(l.name)}">
+    <label>Type</label><select name="type">${opts(LOANS, l.type)}</select>${curField(l.currency)}
+    <label>Amount still owed</label><input name="balance" inputmode="decimal" required value="${l.balance}">`,
+    f => {
+      const b = num(f.balance), cur = f.currency.toUpperCase();
+      if (!(b >= 0)) return 'Amount owed must be a number.';
+      if (!/^[A-Z]{3}$/.test(cur)) return 'Currency must be a 3-letter code, like EUR.';
+      Object.assign(l, {name:f.name.trim(), type:f.type, balance:b, currency:cur});
+      if (isNew) S.loans.push(l);
+    }, isNew ? null : () => S.loans.splice(S.loans.indexOf(l), 1));
+}
+
+// ---------- settings actions ----------
+function setFx(c, v){ const n = num(v); if (n > 0) { S.fx[c] = n; save(); render(); } else alert('Rate must be a number above zero.'); }
+// Free ECB rates, no key needed. Fails quietly offline; manual rates stay.
+async function refreshFx(loud){
+  const need = [...new Set([...S.positions, ...S.loans].map(p => p.currency || S.baseCurrency))].filter(c => c !== S.baseCurrency);
+  if (need.length) try {
+    const r = await fetch(`https://api.frankfurter.dev/v1/latest?base=${S.baseCurrency}&symbols=${need.join(',')}`);
+    const j = await r.json();
+    for (const [c, v] of Object.entries(j.rates || {})) S.fx[c] = +(1 / v).toFixed(6);
+    save();
+  } catch { if (loud) alert('Could not reach the rates service. You can type rates in by hand.'); }
+  render();
+}
+async function exportData(){
+  const file = new File([JSON.stringify(S, null, 1)], `dremott-backup-${today()}.json`, {type:'application/json'});
+  if (navigator.canShare?.({files:[file]})) return navigator.share({files:[file]}).catch(() => {});  // iPhone: Save to Files
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file);
+  a.download = file.name; a.click();
+}
+document.getElementById('file').onchange = async e => {
+  const file = e.target.files[0]; e.target.value = ''; if (!file) return;
+  try {
+    const j = JSON.parse(await file.text());
+    let next;
+    if (j.positions) next = j;                                     // this app's own backup
+    else if (j.portfolios) {                                       // export from the Dremott website
+      const p = j.portfolios.find(x => x.type === 'personal') || j.portfolios[0];
+      next = {baseCurrency:p.data.baseCurrency || 'EUR', positions:p.data.positions || [], history:[], fx:{},
+        loans:(p.data.loans || []).map(l => ({id:l.id || uid(), name:l.name || 'Loan', type:l.type || l.loan_type || 'other',
+          balance:+(l.balance ?? l.outstanding ?? l.amount ?? 0), currency:l.currency || p.data.baseCurrency || 'EUR'}))};
+    } else throw 0;
+    if (!Array.isArray(next.positions) || !next.positions.every(p => p.id && p.name && p.asset_class)) throw 0;
+    next.positions.forEach(p => {
+      p.id = uid(); p.lots ||= []; p.currency ||= next.baseCurrency;
+      if (!TYPES[p.asset_class]) p.asset_class = 'other';
+      if (!MARKET[p.asset_class]) { p.cost ??= lotsMath(p.lots).cost; p.value ??= p.cost; }
+    });
+    (next.loans || []).forEach(l => l.id = uid());
+    if (!confirm(`Replace what is on this phone with ${next.positions.length} holdings and ${(next.loans || []).length} loans from the file?`)) return;
+    S = {fx:{}, history:[], loans:[], ...next}; save(); refreshFx(); tab = 'portfolio';
+  } catch { alert('That file could not be read as a Dremott export.'); }
+};
+function wipe(){ if (confirm('Delete every holding, loan and the history on this phone? Export first if you want a copy.')) { localStorage.removeItem(KEY); S = load(); render(); } }
+
+// Home-screen icon: white symbol at 60% of a black square, drawn as a PNG because iOS ignores SVG touch icons.
+(function(){
+  const c = document.createElement('canvas'); c.width = c.height = 180; const g = c.getContext('2d');
+  g.fillStyle = '#0A0A0A'; g.fillRect(0, 0, 180, 180);
+  g.translate(36, 36); g.scale(1.08, 1.08); g.fillStyle = '#fff';
+  const a = Math.asin(7 / 36);
+  g.beginPath(); g.arc(50, 57, 36, a, Math.PI - a, true); g.closePath(); g.fill();
+  g.beginPath(); g.roundRect(22, 71, 56, 8, 4); g.fill();
+  document.getElementById('touchIcon').href = c.toDataURL('image/png');
+})();
+
+// Self-check of the money math: buy 10 @ 5, buy 10 @ 15, sell 5 @ 20 -> 15 left, cost 150, realized 50.
+(function(){
+  const m = lotsMath([{date:'2026-01-01', shares:10, price:5}, {date:'2026-01-02', shares:10, price:15}, {date:'2026-01-03', shares:-5, price:20}]);
+  console.assert(m.qty === 15 && m.cost === 150 && m.realized === 50, 'lotsMath self-check failed', m);
+  console.assert(num('1.234,56') === 1234.56 && num('1,234.56') === 1234.56 && num('12,5') === 12.5 && num('abc') !== num('abc'), 'num self-check failed');
+})();
+
+document.getElementById('fab').onclick = addMenu;
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('[role=button]')) e.target.click(); });
+window.addEventListener('resize', () => tab === 'portfolio' && drawChart());
+render(); refreshFx();
+</script>
+</body>
+</html>
