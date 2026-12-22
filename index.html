@@ -30,7 +30,7 @@ button.primary{background:#fff;color:#0A0A0A;border:0;font-weight:600}
 button.danger{color:var(--loss)}
 .btns{display:flex;gap:8px;flex-wrap:wrap}.btns button{flex:1}
 nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:rgba(10,10,10,.92);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--line);padding-bottom:var(--bot)}
-nav button{flex:1;border:0;background:none;border-radius:0;min-height:56px;font-size:12px;color:var(--dim)}
+nav button{flex:1;padding:0;border:0;background:none;border-radius:0;min-height:56px;font-size:12px;color:var(--dim)}
 nav button.on{color:#fff}
 .tabs{display:flex;gap:6px;margin:8px 0}.tabs button{min-height:34px;padding:0 12px;font:500 12px var(--mono);border-radius:20px}
 .tabs button.on{background:#fff;color:#0A0A0A}
@@ -95,13 +95,16 @@ function lotsMath(lots){
 }
 function lastPrice(p){ const l = [...p.lots].sort((a, b) => b.date.localeCompare(a.date))[0]; return l ? +l.price : 0; }
 
+// Currency the buys and sells were recorded in (can differ from the currency of the market price).
+const lotCur = p => p.costCurrency || p.currency;
+
 // All figures for one position, in base currency.
 function calc(p){
   if (p.asset_class === 'cash') { const v = toBase(+p.value || 0, p.currency); return {value:v, cost:v, pl:0, realized:0, qty:null}; }
   if (MARKET[p.asset_class]) {
-    const m = lotsMath(p.lots || []), price = p.price != null ? +p.price : lastPrice(p);
-    const value = toBase(m.qty * price, p.currency), cost = toBase(m.cost, p.currency);
-    return {value, cost, pl:value - cost, realized:toBase(m.realized, p.currency), qty:m.qty, price};
+    const m = lotsMath(p.lots || []), own = p.price != null, price = own ? +p.price : lastPrice(p), priceCur = own ? p.currency : lotCur(p);
+    const value = toBase(m.qty * price, priceCur), cost = toBase(m.cost, lotCur(p));
+    return {value, cost, pl:value - cost, realized:toBase(m.realized, lotCur(p)), qty:m.qty, price, priceCur};
   }
   const cost = toBase(+p.cost || 0, p.currency), value = toBase(p.value != null && p.value !== '' ? +p.value : +p.cost || 0, p.currency);
   return {value, cost, pl:value - cost, realized:0, qty:null};
@@ -124,10 +127,10 @@ function snapshot(){
 // ---------- views ----------
 function render(){
   snapshot();
-  document.getElementById('nav').innerHTML = [['portfolio','Portfolio'],['allocation','Allocation'],['loans','Loans'],['settings','Settings']]
+  document.getElementById('nav').innerHTML = [['portfolio','Portfolio'],['allocation','Allocation'],['insights','Insights'],['loans','Loans'],['settings','Settings']]
     .map(([k, n]) => `<button class="${tab === k ? 'on' : ''}" onclick="go('${k}')">${n}</button>`).join('');
   document.getElementById('fab').style.display = (tab === 'portfolio' || tab === 'loans') ? '' : 'none';
-  document.getElementById('app').innerHTML = ({portfolio, allocation, loans, settings})[tab]();
+  document.getElementById('app').innerHTML = ({portfolio, allocation, insights, loans, settings})[tab]();
   if (tab === 'portfolio') drawChart();
 }
 function go(t){ tab = t; render(); scrollTo(0, 0); }
@@ -154,7 +157,7 @@ function portfolio(){
     html += `<div class="card"><div class="row"><div class="label">${TYPES[k] || k}</div><div class="label">${fmt(sum)} · ${(t.value ? sum / t.value * 100 : 0).toFixed(1)}%</div></div>`;
     for (const p of list.sort((a, b) => calc(b).value - calc(a).value)) {
       const c = calc(p);
-      const sub = c.qty != null ? `${+c.qty.toFixed(6)} × ${fmt(c.price, p.currency)}` : (TYPES[p.asset_class] || '');
+      const sub = c.qty != null ? c.qty ? `${+c.qty.toFixed(6)} × ${fmt(c.price, c.priceCur)}` : 'Sold' : (TYPES[p.asset_class] || '');
       html += `<div class="row" role="button" tabindex="0" onclick="editPos('${p.id}')"><div><div class="name">${esc(p.name)}</div><div class="small dim">${esc(sub)}</div></div>
         <div><div class="num">${fmt(c.value)}</div>${c.cost ? `<div class="num small ${cls(c.pl)}">${signed(c.pl)} (${pct(c.pl / c.cost * 100)})</div>` : ''}</div></div>`;
     }
@@ -191,6 +194,7 @@ function allocation(){
     items.push(...Object.entries(m));
   }
   items.sort((a, b) => b[1] - a[1]);
+  while (items.length && !items[items.length - 1][1]) items.pop();
   const total = items.reduce((s, i) => s + i[1], 0);
   let acc = 0;
   const stops = items.map(([, v], i) => { const a = acc; acc += total ? v / total * 100 : 0; return `${COLORS[i % COLORS.length]} ${a}% ${acc}%`; }).join(',');
@@ -200,6 +204,53 @@ function allocation(){
     <div class="card">${items.map(([n, v], i) => `<div class="row" style="display:block"><div style="display:flex;justify-content:space-between">
       <div><span class="dot" style="background:${COLORS[i % COLORS.length]}"></span>${esc(n)}</div><div class="num">${(v / total * 100).toFixed(2)}% <span class="small dim">${fmt(v)}</span></div></div>
       <div class="bar"><i style="width:${v / total * 100}%;background:${COLORS[i % COLORS.length]}"></i></div></div>`).join('')}</div>`;
+}
+
+// Plain facts worked out on the phone from your own entries. No AI, no advice.
+function insights(){
+  const held = S.positions.map(p => ({p, c:calc(p)})).filter(x => x.c.value > 0).sort((a, b) => b.c.value - a.c.value);
+  if (!held.length) return `<div class="empty">Add holdings to see insights.</div>`;
+  const t = totals(), share = v => (v / t.value * 100).toFixed(1) + '%', out = [];
+  const add = (title, text) => out.push(`<div class="card"><div class="name">${title}</div><div class="small dim" style="margin-top:4px">${text}</div></div>`);
+  const group = key => { const m = {}; for (const x of held) { const k = key(x.p); if (k) m[k] = (m[k] || 0) + x.c.value; } return Object.entries(m).sort((a, b) => b[1] - a[1]); };
+  const list = g => g.map(([k, v]) => `${esc(k)} ${share(v)}`).join(' · ');
+
+  const top = held[0];
+  add(`${esc(top.p.name)} is ${share(top.c.value)} of your portfolio`,
+    `If it fell 10%, your total would fall ${fmt(top.c.value * .1)}. Your three largest holdings make up ${share(held.slice(0, 3).reduce((s, x) => s + x.c.value, 0))}.`);
+
+  const sectors = group(p => p.sector);
+  if (sectors.length) add(`Largest sector: ${esc(sectors[0][0])}, ${share(sectors[0][1])}`, list(sectors));
+
+  const EXCH = {AT:'Athens', DE:'Germany (Xetra)', AS:'Amsterdam', PA:'Paris', L:'London', MI:'Milan', SW:'Switzerland'};
+  const markets = group(p => MARKET[p.asset_class] && p.ticker ? (p.ticker.includes('.') ? EXCH[p.ticker.split('.').pop()] || 'Other exchanges' : 'US or no suffix') : '');
+  if (markets.length) add(`Most is listed in: ${esc(markets[0][0])}, ${share(markets[0][1])}`, list(markets) + '<br>This is where it trades. A fund can hold companies from other countries.');
+
+  const perf = held.filter(x => x.c.cost > 0 && x.c.qty != null).sort((a, b) => b.c.pl / b.c.cost - a.c.pl / a.c.cost);
+  if (perf.length > 1) {
+    const line = x => `${esc(x.p.name)} <span class="num ${cls(x.c.pl)}">${pct(x.c.pl / x.c.cost * 100)}</span> (${signed(x.c.pl)})`;
+    const down = perf.filter(x => x.c.pl < 0);
+    add('Best and worst so far', `Best: ${line(perf[0])}<br>Worst: ${line(perf[perf.length - 1])}<br>${down.length} of ${perf.length} are below what you paid.`);
+    const gain = [...perf].sort((a, b) => b.c.pl - a.c.pl)[0], ups = perf.reduce((s, x) => s + Math.max(0, x.c.pl), 0);
+    if (ups > 0) add(`${esc(gain.p.name)} made ${(gain.c.pl / ups * 100).toFixed(0)}% of your gains`, `${signed(gain.c.pl)} out of ${signed(ups)} from everything that is up, before losses are taken off.`);
+  }
+
+  let fees = 0, bought = 0;
+  for (const p of S.positions) for (const l of p.lots || []) if (l.shares > 0) {
+    const paid = l.shares * l.price; bought += toBase(paid, lotCur(p));
+    if (l.cost != null) fees += toBase(Math.max(0, l.cost - paid), lotCur(p));
+  }
+  if (fees > .005) add(`You paid ${fmt(fees)} in buying fees`, `${(fees / bought * 100).toFixed(2)}% of the ${fmt(bought)} you bought, including holdings you have since sold.`);
+
+  const small = held.filter(x => x.c.value / t.value < .03);
+  if (small.length) add(`${small.length} holding${small.length > 1 ? 's are' : ' is'} under 3% each`, `${small.map(x => esc(x.p.name)).join(', ')}. Together ${share(small.reduce((s, x) => s + x.c.value, 0))}, so they move the total very little.`);
+
+  const cur = group(p => p.currency);
+  if (cur.length > 1) add(`${share(cur.filter(c => c[0] !== S.baseCurrency).reduce((s, c) => s + c[1], 0))} is priced in another currency`, list(cur) + '<br>Funds priced in euros can still hold companies that earn in dollars.');
+
+  const mk = held.filter(x => MARKET[x.p.asset_class]), dates = mk.map(x => x.p.priceDate).filter(Boolean).sort(), none = mk.filter(x => x.p.price == null).length;
+  if (mk.length) add('How fresh these figures are', `${dates.length ? `Oldest price: ${esc(dates[0])}. ` : ''}${none ? `${none} holding${none > 1 ? 's have' : ' has'} no current price, so the last trade price is used. ` : ''}Tap a holding in Portfolio to update its price.`);
+  return `<div class="label">Insights</div>${out.join('')}<p class="small dim" style="text-align:center">Worked out on this phone from what you entered. Information only, not financial advice.</p>`;
 }
 
 function loans(){
@@ -267,13 +318,14 @@ function editPos(id, type){
   if (market) {
     const c = calc(p);
     html += `<label>Ticker (optional)</label><input name="ticker" value="${esc(p.ticker)}" autocapitalize="characters">${curField(p.currency)}
-      <label>Current price per unit</label><input name="price" inputmode="decimal" value="${p.price ?? (p.lots.length ? lastPrice(p) : '')}">
+      <label>Sector (optional, used in Insights)</label><input name="sector" value="${esc(p.sector)}">
+      <label>Current price per unit</label><input name="price" inputmode="decimal" value="${p.price ?? (p.lots.length && lotCur(p) === p.currency ? lastPrice(p) : '')}">
       ${p.lots.length ? `<div class="card small">${[...p.lots].sort((a, b) => b.date.localeCompare(a.date)).map(l =>
-        `<div class="row"><div>${esc(l.date)} · ${+l.shares < 0 ? 'Sell' : 'Buy'}</div><div class="num">${Math.abs(l.shares)} × ${fmt(l.price, p.currency)}</div></div>`).join('')}
-        <div class="row"><div class="dim">Holding</div><div class="num">${+c.qty.toFixed(6)}, avg ${fmt(c.qty ? lotsMath(p.lots).cost / c.qty : 0, p.currency)}</div></div></div>` : ''}
+        `<div class="row"><div>${esc(l.date)} · ${+l.shares < 0 ? 'Sell' : 'Buy'}</div><div class="num">${Math.abs(l.shares)} × ${fmt(l.price, lotCur(p))}</div></div>`).join('')}
+        <div class="row"><div class="dim">Holding</div><div class="num">${+c.qty.toFixed(6)}, avg ${fmt(c.qty ? lotsMath(p.lots).cost / c.qty : 0, lotCur(p))}</div></div></div>` : ''}
       <label>${isNew ? 'Purchase' : 'Add a buy or sell (optional)'}</label>
       <select name="side"><option value="buy">Buy</option><option value="sell">Sell</option></select>
-      <div class="btns" style="margin-top:6px"><input name="qty" inputmode="decimal" placeholder="Quantity"><input name="lotPrice" inputmode="decimal" placeholder="Price per unit"></div>
+      <div class="btns" style="margin-top:6px"><input name="qty" inputmode="decimal" placeholder="Quantity"><input name="lotPrice" inputmode="decimal" placeholder="Price per unit (${esc(lotCur(p))})"></div>
       <input name="date" type="date" value="${today()}" style="margin-top:6px">`;
   } else if (cash) {
     html += `${curField(p.currency)}<label>Amount</label><input name="value" inputmode="decimal" required value="${p.value ?? ''}">`;
@@ -296,7 +348,9 @@ function editPos(id, type){
         if (f.side === 'sell' && q > lotsMath(p.lots).qty + 1e-9) return 'You cannot sell more than you hold.';
         p.lots.push({date:f.date || today(), shares:f.side === 'sell' ? -q : q, price:pr, cost:q * pr});
       }
-      p.price = f.price === '' ? undefined : num(f.price);
+      const np = f.price === '' ? undefined : num(f.price);
+      if (np !== p.price) p.priceDate = today();
+      p.price = np; p.sector = f.sector.trim();
       p.ticker = f.ticker.trim(); p.pricing = 'market';
     } else {
       for (const k of ['value', 'cost']) if (k in f) {
@@ -355,7 +409,10 @@ document.getElementById('file').onchange = async e => {
     if (j.positions) next = j;                                     // this app's own backup
     else if (j.portfolios) {                                       // export from the Dremott website
       const p = j.portfolios.find(x => x.type === 'personal') || j.portfolios[0];
-      next = {baseCurrency:p.data.baseCurrency || 'EUR', positions:p.data.positions || [], history:[], fx:{},
+      const positions = (p.data.positions || []).map(({sales, ...x}) => ({...x, lots:[
+        ...(x.lots || []).map(l => ({...l, cost:l.cost != null ? l.cost * l.shares : undefined})),   // the website stores cost per share
+        ...(sales || []).map(v => ({date:v.date, shares:-v.shares, price:v.proceeds ?? v.price}))]}));  // proceeds = per share, after fees
+      next = {baseCurrency:p.data.baseCurrency || 'EUR', positions, history:[], fx:{},
         loans:(p.data.loans || []).map(l => ({id:l.id || uid(), name:l.name || 'Loan', type:l.type || l.loan_type || 'other',
           balance:+(l.balance ?? l.outstanding ?? l.amount ?? 0), currency:l.currency || p.data.baseCurrency || 'EUR'}))};
     } else throw 0;
